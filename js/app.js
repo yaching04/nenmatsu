@@ -719,7 +719,13 @@
       if (c.flags.nonres) row({ sec: sec, label: '非居住者である親族', region: [k + '.nonres'], val: '「' + c.flags.nonres + '」に ✓', note: '親族関係書類・送金関係書類などの添付が必要です。送金額は年末調整のときに記載します。', pr: nonresItems(k, c.flags.nonres) });
       row({ sec: sec, label: '住所又は居所', region: [k + '.addr'], val: p.res === 'home' ? 'あなたと同じ住所を書く' : (p.res === 'abroad' ? '海外の住所（現地の表記で）' : 'その人の住所（別居先）'), note: p.res === 'home' ? '記載例では住所を書いています' : '', hand: true });
     });
-    if (extras.length) row({ sec: 'B 源泉控除対象親族', label: '5人目以降（' + extras.length + '人）', region: ['B.all'], val: '別の用紙に同じ項目を書いて、この申告書に添付', note: '欄が足りないときは、別の用紙に同じことを書いて添付します（国税庁 記載例）。' });
+    if (extras.length) {
+      var who = extras.map(function (p) { return personNamePlain(p) + (yearOf(p.birth) ? '（' + yearOf(p.birth) + '）' : ''); }).join('、');
+      row({ sec: 'B 源泉控除対象親族', label: '用紙に入りきらない人（5人目以降）', region: ['B.all'],
+        val: who + 'は、この用紙のマスには入りません',
+        note: '同じ項目（氏名・続柄・生年月日など）を、別の用紙に書いて、この申告書に添付します（国税庁の記載例）。',
+        hand: '別の用紙に同じ項目を書いて添付（' + who + '）' });
+    }
 
     // C
     var cparts = [], cnt = { gen: 0, spec: 0, specHome: 0 }, ck = L.checkSelfC(me);
@@ -794,7 +800,13 @@
       if (p.res === 'abroad') row({ sec: sec, label: '控除対象外国外扶養親族', region: [k + '.foreign'], val: '○を付ける', note: '親族関係書類・送金関係書類を令和10年3月15日までに市区町村へ出す必要がある場合があります（記載例）。', pr: [{ k: 'circle', id: k + '.foreign' }] });
       row({ sec: sec, label: '令和9年中の所得の見積額（退職所得を除く）', region: [k + '.inc'], val: incomeText(p.income) || '（自動計算のそと）', note: incomeNote(p.income), pr: incItems(k, p.income), hand: !incOk(p.income) });
     });
-    if (kex.length) row({ sec: '住民税に関する事項（16歳未満）', label: '3人目以降（' + kex.length + '人）', region: ['K.all'], val: '別の用紙に同じ項目を書いて、この申告書に添付', note: '' });
+    if (kex.length) {
+      var whoK = kex.map(function (p) { return personNamePlain(p) + (yearOf(p.birth) ? '（' + yearOf(p.birth) + '）' : ''); }).join('、');
+      row({ sec: '住民税に関する事項（16歳未満）', label: '用紙に入りきらない人（3人目以降）', region: ['K.all'],
+        val: whoK + 'は、この用紙のマスには入りません',
+        note: '同じ項目を、別の用紙に書いて、この申告書に添付します。',
+        hand: '別の用紙に同じ項目を書いて添付（' + whoK + '）' });
+    }
 
     // 対象外
     row({ sec: 'このツールの対象外', label: '「退職手当等を有する配偶者・扶養親族・特定親族」「寡婦又はひとり親」（住民税欄の下段）', region: ['X.all'], val: '当てはまる人だけ記入', note: '退職手当等（源泉徴収されるもの）を受ける家族がいる場合などです。わからない点は、お住まいの市区町村へ聞いてください。住民税の欄です（様式の裏面⑾）。', muted: true });
@@ -834,7 +846,7 @@
     return h + '</svg>';
   }
   function stageHTML(opts) {
-    return '<div class="stage" style="width:' + RG.W + 'px;height:' + RG.H + 'px"><img src="assets/form-r9.webp" width="' + RG.W + '" height="' + RG.H + '" alt="令和9年分 給与所得者の扶養控除等（異動）申告書（国税庁の様式）" draggable="false">' + stageSVG(opts) + '</div>';
+    return '<div class="stage" style="width:' + RG.W + 'px;height:' + RG.H + 'px"><img src="assets/form-r9.webp?v=5b" width="' + RG.W + '" height="' + RG.H + '" alt="令和9年分 給与所得者の扶養控除等（異動）申告書（国税庁の様式）" draggable="false">' + stageSVG(opts) + '</div>';
   }
   var imgState = { hl: [], dones: [], nums: [] };
   function renderImage() {
@@ -1280,7 +1292,7 @@
     var posX = (w >= RG.W - 0.5) ? 0 : (x / (RG.W - w) * 100);
     var posY = (h >= RG.H - 0.5) ? 0 : (y / (RG.H - h) * 100);
     var size = (RG.W / w * 100).toFixed(2) + '% auto';
-    var style = "background-image:url('assets/form-r9.webp');background-repeat:no-repeat;background-position:" + posX.toFixed(2) + '% ' + posY.toFixed(2) + '%;background-size:' + size + ';aspect-ratio:' + w + ' / ' + h + ';';
+    var style = "background-image:url('assets/form-r9.webp?v=5b');background-repeat:no-repeat;background-position:" + posX.toFixed(2) + '% ' + posY.toFixed(2) + '%;background-size:' + size + ';aspect-ratio:' + w + ' / ' + h + ';';
     var beside = place === 'beside' && overlay;
     var ov = (!beside && overlay) ? '<span class="tehon-txt">' + esc(overlay) + '</span>' : '';
     var side = beside ? '<span class="tehon-beside">' + esc(overlay) + '</span>' : '';
@@ -1376,9 +1388,9 @@
     var p = S.print, text = p.mode === 'text';
     var dx = text ? p.dx : 0, dy = text ? p.dy : 0;
     var h = '<div class="psheet' + (text ? ' ptext' : ' pfull') + '">';
-    if (!text) h += '<img class="ppaper" src="assets/form-r9-print.webp" alt="" draggable="false">';
-    else if (!forPrint) h += '<img class="ppaper ghost" src="assets/form-r9-print.webp" alt="" draggable="false">';
-    else if (p.guide) h += '<img class="ppaper guide" src="assets/form-r9-print.webp" alt="" draggable="false">';
+    if (!text) h += '<img class="ppaper" src="assets/form-r9-print.webp?v=5b" alt="" draggable="false">';
+    else if (!forPrint) h += '<img class="ppaper ghost" src="assets/form-r9-print.webp?v=5b" alt="" draggable="false">';
+    else if (p.guide) h += '<img class="ppaper guide" src="assets/form-r9-print.webp?v=5b" alt="" draggable="false">';
     h += '<svg class="pmarks" viewBox="0 0 ' + P.W + ' ' + P.H + '" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"' +
       (dx || dy ? ' style="transform:translate(' + (dx / 297 * 100).toFixed(4) + '%,' + (dy / 210 * 100).toFixed(4) + '%)"' : '') + '>' + P.svgInner(model.marks) + '</svg></div>';
     return h;
@@ -1393,9 +1405,19 @@
     var t = [d(p.dx, '右へ', '左へ'), d(p.dy, '下へ', '上へ')].filter(Boolean).join('、');
     return t ? 'いま：' + t : 'いま：ずらしていません';
   }
+  function overflowNote(model) {
+    var rows = buildRows().filter(function (r) { return r.hand && /入りきらない/.test(r.label); });
+    if (!rows.length) return '';
+    var h = '<div class="warm overflow" role="status"><p><b>入りきらない人は、手で書いてね。</b></p><ul>';
+    rows.forEach(function (r) {
+      h += '<li>' + esc(r.val) + '。' + esc(r.note || '別の用紙に書いて、この申告書に添付します。') + '</li>';
+    });
+    return h + '</ul></div>';
+  }
   function printHTML() {
     var p = S.print, model = printModel(), text = p.mode === 'text';
     var h = '<div class="card prt"><div class="eyebrow">印刷</div><h2 class="q">用紙に印刷しよう</h2>' +
+      overflowNote(model) +
       '<p class="sub">答えを、国税庁の用紙のマス目に印刷します。</p>' +
       '<div class="pvwrap" id="pvWrap"><div class="pvbox" id="pvBox">' + printSheet(model, false) + '</div></div>' +
       '<p class="pvnote" id="pvNote"></p>' +

@@ -113,6 +113,8 @@
         out += '<ruby>' + esc(hit) + '<rt data-n="' + ratio(hit, kana) + '">' + esc(kana) + '</rt></ruby>';
         i += hit.length;
       } else {
+        // 「（」の直前で行が折れないようにする（ふりがなのあとにカッコだけが次の行へ行くのを防ぐ）
+        if (text.charAt(i) === '（' && out) out += '⁠';
         out += esc(text.charAt(i));
         i += 1;
       }

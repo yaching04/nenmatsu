@@ -34,14 +34,14 @@ async function shot(page, dir, name) { await sleep(450); fs.mkdirSync(`${OUT}/${
 function bare(el) {
   const c = el.cloneNode(true);
   c.querySelectorAll('rt, rp').forEach(n => n.remove());
-  return (c.textContent || '');
+  return (c.textContent || '').replace(/\u2060/g, '');
 }
 async function txt(page, sel) {
-  return page.$eval(sel, el => { const c = el.cloneNode(true); c.querySelectorAll('rt, rp').forEach(n => n.remove()); return c.textContent || ''; });
+  return page.$eval(sel, el => { const c = el.cloneNode(true); c.querySelectorAll('rt, rp').forEach(n => n.remove()); return (c.textContent || '').replace(/\u2060/g, ''); });
 }
 async function chooseOpt(page, text) {
   const ok_ = await page.evaluate(t => {
-    const bare = el => { const c = el.cloneNode(true); c.querySelectorAll('rt, rp').forEach(n => n.remove()); return c.textContent || ''; };
+    const bare = el => { const c = el.cloneNode(true); c.querySelectorAll('rt, rp').forEach(n => n.remove()); return (c.textContent || '').replace(/\u2060/g, ''); };
     const b = [...document.querySelectorAll('.opt')].find(x => bare(x).includes(t));
     if (!b) return false; b.click(); return true;
   }, text);
@@ -102,7 +102,7 @@ async function addChild(page, label) {
 }
 async function rows(page) {
   return page.evaluate(() => {
-    const bare = el => { if (!el) return ''; const c = el.cloneNode(true); c.querySelectorAll('rt, rp').forEach(n => n.remove()); return c.textContent || ''; };
+    const bare = el => { if (!el) return ''; const c = el.cloneNode(true); c.querySelectorAll('rt, rp').forEach(n => n.remove()); return (c.textContent || '').replace(/\u2060/g, ''); };
     return [...document.querySelectorAll('#main .row')].map(r => ({ no: bare(r.querySelector('.circ')), lab: bare(r.querySelector('.rlab')), val: bare(r.querySelector('.rval')), note: bare(r.querySelector('.rnote')), lines: [...r.querySelectorAll('.rlines li')].map(l => bare(l)) }));
   });
 }
@@ -411,7 +411,7 @@ async function noOverflow(page, tag) {
       await S4('list-bottom'); await next(page);
       ok(await stepId(page) === 'print', '印刷ページに進む');
       await S4('print-top'); await noOverflow(page, 'print');
-      const info = await page.evaluate(() => { const bare = el => { const c = el.cloneNode(true); c.querySelectorAll('rt,rp').forEach(n => n.remove()); return c.textContent || ''; }; return ({
+      const info = await page.evaluate(() => { const bare = el => { const c = el.cloneNode(true); c.querySelectorAll('rt,rp').forEach(n => n.remove()); return (c.textContent || '').replace(/\u2060/g, ''); }; return ({
         svgMarks: document.querySelectorAll('#pvBox .pmarks > *').length,
         img: (document.querySelector('#pvBox .ppaper') || {}).getAttribute && document.querySelector('#pvBox .ppaper').getAttribute('src'),
         mainBtn: bare(document.querySelector('#bNext')),
@@ -424,7 +424,7 @@ async function noOverflow(page, tag) {
         steps: [...document.querySelectorAll('.steps li')].length
       }); });
       ok(info.svgMarks >= 60, '印字プレビューに印字がある（' + info.svgMarks + ' 個）');
-      ok(/form-r9-print\.webp$/.test(info.img || ''), '用紙ごと：白紙の様式の画像を使う');
+      ok(/form-r9-print\.webp/.test(info.img || ''), '用紙ごと：白紙の様式の画像を使う');
       ok(info.mainBtn.includes('この内容で印刷する') && info.btns.filter(t => t.includes('印刷')).length === 1, '印刷ボタンは「この内容で印刷する」ひとつ');
       ok(info.adjHidden, '用紙ごとのときは、位置の調整は出ない');
       ok(/会社/.test(info.warm) && /ダウンロード/.test(info.warm), '会社に確認してね（国税庁のダウンロード）の案内');
@@ -483,6 +483,17 @@ async function noOverflow(page, tag) {
       await page.reload({ waitUntil: 'networkidle0' });
       ok(await stepId(page) === 'print' && (await page.$$('#pvBox .pmarks > *')).length >= 4, '家族なしでも印刷ページが出る（生年月日・続柄・配偶者の有無）');
       await S4('print-simple');
+      // 5人目以降・16歳未満の3人目以降は、黙って消さず手書き案内に出す
+      await page.evaluate(s => sessionStorage.setItem('nenmatsu-draft-v1', JSON.stringify(s)), states.overflow());
+      await page.reload({ waitUntil: 'networkidle0' });
+      const ov = await page.evaluate(() => {
+        const bare = el => { if (!el) return ''; const c = el.cloneNode(true); c.querySelectorAll('rt,rp').forEach(n => n.remove()); return (c.textContent || '').replace(/\u2060/g, '').replace(/\s+/g, ''); };
+        return { note: bare(document.querySelector('.overflow')), hand: bare(document.querySelector('.handlist')) };
+      });
+      ok(/入りきらない人は、手で書いてね/.test(ov.note) && /おじいちゃん/.test(ov.note) && /2018年|2022年|子ども/.test(ov.note), '入りきらない人の案内に、誰かが書いてある: ' + ov.note.slice(0, 80));
+      ok(/別の用紙に同じ項目を書いて添付/.test(ov.hand) && /おじいちゃん/.test(ov.hand), '手書き欄の一覧にも、入りきらない人が出る');
+      await page.evaluate(() => document.querySelector('.overflow') && document.querySelector('.overflow').scrollIntoView());
+      await S4('print-overflow');
       await page.close();
     }
   } finally { await browser.close(); }

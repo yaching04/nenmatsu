@@ -37,4 +37,13 @@ function kafuKinro() {
   return s;
 }
 function textMode() { const s = full(); s.print = { mode: 'text', dx: 1.5, dy: -1, flip: false, guide: true }; return s; }
-module.exports = { full, simple, kafuKinro, textMode };
+function overflow() {
+  const s = full();
+  s.people = s.people.concat([
+    { id: 'p7', kind: 'dep', rel: '祖父', birth: '1948-03-03', seikei: 'yes', res: 'home', income: { mode: 'none' }, senju: 'no', dis: 'none' },
+    { id: 'p8', kind: 'kid', rel: '子', birth: '2022-04-01', seikei: 'yes', res: 'home', income: { mode: 'none' }, senju: 'no', dis: 'none' }
+  ]);
+  return s;
+}
+module.exports = { full, simple, kafuKinro, textMode, overflow };
+

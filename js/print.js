@@ -69,7 +69,7 @@
   var CIRC = {
     'sp.yes': { x: 814.3, y: 123.0, r: 5, cell: 'sp' },
     'sp.no': { x: 833.4, y: 122.8, r: 5, cell: 'sp' },
-    'A.nonres': { x: 585.0, y: 226.0, r: 6, cell: 'A.nonres' },
+    'A.nonres': { x: 585.0, y: 214.3, r: 6, cell: 'A.nonres' },
     'K1.foreign': { x: 724.5, y: 628.05, r: 7, cell: 'K1.foreign' },
     'K2.foreign': { x: 724.5, y: 652.35, r: 7, cell: 'K2.foreign' }
   };
@@ -161,7 +161,7 @@
     o = o || {};
     var dx = +o.dx || 0, dy = +o.dy || 0;
     var h = '<div class="psheet">';
-    if (o.paper) h += '<img class="ppaper" src="assets/form-r9-print.webp" alt="" draggable="false">';
+    if (o.paper) h += '<img class="ppaper" src="assets/form-r9-print.webp?v=5b" alt="" draggable="false">';
     h += '<svg class="pmarks" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"' +
       (dx || dy ? ' style="transform:translate(' + f1(dx) + 'mm,' + f1(dy) + 'mm)"' : '') + '>' + svgInner(ms) + '</svg></div>';
     return h;

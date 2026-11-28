@@ -184,6 +184,11 @@ function inside(m, label) {
   a(/<img class="ppaper"/.test(html) && /<svg class="pmarks"/.test(html) && !/<script/i.test(html), '印字：用紙の画像と文字の重ね（svg）が作られる');
   const t = PR.svgInner([{ t: 'text', s: '<b>&', x: 1, y: 1, size: 10, w: 10, h: 10, anchor: 'middle' }]);
   a(t.indexOf('<b>') < 0 && t.indexOf('&lt;b&gt;&amp;') >= 0, '印字：文字は HTML としてエスケープされる');
+
+  // 配偶者の「非居住者」の○は、A欄の横罫線（仮想座標 y≈227）より上の白いマスに置く
+  const an = PR.marks([{ k: 'circle', id: 'A.nonres' }]).marks[0];
+  const ab = PR.bbox(an);
+  a(an.y < 220 && ab[3] < 226.5, '印字：配偶者の非居住者の○は、横罫線（y≈227）より上の白いマスに入る y=' + an.y.toFixed(1) + ' 下端=' + ab[3].toFixed(1));
 })();
 
 console.log(fails ? '失敗 ' + fails + ' 件' : 'unit ok');
