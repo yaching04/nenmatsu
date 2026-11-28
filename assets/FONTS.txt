@@ -1,0 +1,6 @@
+Sawarabi Mincho (SawarabiMincho-Regular.ttf)
+Copyright (c) 2010-2018 mshio with Reserved Font Name "さわらび明朝" / "Sawarabi Mincho".
+Licensed under the Apache License, Version 2.0.
+https://www.apache.org/licenses/LICENSE-2.0
+Used only as a same-origin font for the handwriting-style overlay on the copy list.
+No network fetch (not loaded from Google Fonts).
