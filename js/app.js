@@ -38,7 +38,8 @@
       stepId: 'intro', hist: [], done: {}, checked: {}, notice: '', seq: 0,
       tri: {}, me: { headMe: null, headRel: '', sub: 'no', birth: '', income: null, dis: 'none', kafu: 'none', kinro: 'no' },
       sp: blankSpouse(),
-      people: [], others: [], rosterSub: null
+      people: [], others: [], rosterSub: null,
+      print: { mode: 'paper', dx: 0, dy: 0, flip: false, guide: false }
     };
   }
   function persist() {
@@ -49,9 +50,14 @@
       var raw = sessionStorage.getItem(SS_KEY);
       if (!raw) return false;
       var saved = JSON.parse(raw);
-      if (saved && saved.stepId) { S = saved; if (!S.rosterSub) S.rosterSub = null; return true; }
+      if (saved && saved.stepId) { S = saved; if (!S.rosterSub) S.rosterSub = null; fixPrint(); return true; }
     } catch (e) {}
     return false;
+  }
+  function fixPrint() {
+    var p = S.print && typeof S.print === 'object' ? S.print : {};
+    function mm(v) { v = +v; return isFinite(v) ? Math.max(-15, Math.min(15, Math.round(v * 2) / 2)) : 0; }
+    S.print = { mode: p.mode === 'text' ? 'text' : 'paper', dx: mm(p.dx), dy: mm(p.dy), flip: !!p.flip, guide: !!p.guide };
   }
   function clearPersisted() { try { sessionStorage.removeItem(SS_KEY); } catch (e) {} }
   // 枝を閉じたときに、一覧へ漏れないよう古い回答を捨てる
@@ -336,7 +342,7 @@
   }
 
   // ---------- ステップ定義 ----------
-  var STAGE_ORDER = ['はじめに', '家族', 'あなた', '配偶者', '家族のくわしいこと', '16歳未満', '書き写し'];
+  var STAGE_ORDER = ['はじめに', '家族', 'あなた', '配偶者', '家族のくわしいこと', '16歳未満', '書き写し', '印刷'];
 
   function buildSteps() {
     sanitizeState();
@@ -512,6 +518,7 @@
     buildPersonSteps(add, 'kid', '16歳未満');
 
     add({ id: 'list', stage: '書き写し', type: 'list', regions: [] });
+    add({ id: 'print', stage: '印刷', type: 'print', regions: [] });
     return st;
   }
 
@@ -637,33 +644,52 @@
   }
 
   // ---------- 書き写し一覧 ----------
+
+  // ---------- 印刷用：行ごとに「印字するもの」(pr) と「手で書くもの」(hand) をつける ----------
+  var PRINT_REL = ['本人', '夫', '妻', '子', '孫', '父', '母', '祖父', '祖母', '義父', '義母', '配偶者'];
+  function relOk(v) { return PRINT_REL.indexOf(v) >= 0; }
+  function relItems(ctx, v) { return relOk(v) ? [{ k: 'rel', ctx: ctx, text: v }] : []; }
+  function dateItems(ctx, date) { var w = L.wareki(date); return w ? [{ k: 'date', ctx: ctx, wareki: w }] : []; }
+  function incOk(inc) { return L.shotokuOf(inc) !== null; }
+  function incItems(ctx, inc) { var s = L.shotokuOf(inc); return s === null ? [] : [{ k: 'inc', ctx: ctx, yen: s }]; }
+  function catItems(k, c) {
+    var o = [];
+    if (c.flags.roujin) o.push({ k: 'check', id: k + (c.flags.doukyo ? '.dokyo' : '.sonota') });
+    if (c.flags.tokutei === '特定扶養親族') o.push({ k: 'check', id: k + '.tokuteiFuyo' });
+    else if (c.flags.tokutei === '特定親族') o.push({ k: 'check', id: k + '.tokutei' });
+    return o;
+  }
+  function nonresItems(k, label) {
+    var m = { '16歳以上30歳未満又は70歳以上': 'n16', '留学': 'study', '障害者': 'dis', '38万円以上の支払': 'n38' }[label];
+    return m ? [{ k: 'check', id: k + '.nr.' + m }] : [];
+  }
   function buildRows() {
     sanitizeState();
     var rows = [], me = S.me;
     function row(o) { rows.push(o); return o; }
     var w = L.wareki(me.birth);
 
-    row({ sec: '本人', label: '所轄税務署長等・給与の支払者', region: ['tax', 'payer'], val: '勤務先の名称・所在地／管轄の税務署名／あなたの市区町村名', note: '会社で印字・記入してくれる場合があります。「給与の支払者の法人（個人）番号」は会社が書く欄です。' });
-    row({ sec: '本人', label: 'あなたの氏名', region: ['name'], val: 'フリガナ（上段）と氏名（下段）', note: '用紙に直接記入' });
-    row({ sec: '本人', label: 'あなたの生年月日', region: ['birth'], val: eraWrite(me.birth), note: w ? w.text + '生まれ' : '' });
-    row({ sec: '本人', label: '世帯主の氏名', region: ['head'], val: me.headMe === 'no' ? '世帯主の氏名' : 'あなたの氏名（あなたが世帯主）', note: me.headMe === 'no' ? '住民票の世帯主の氏名' : '' });
-    row({ sec: '本人', label: 'あなたの個人番号', region: ['mynum'], val: 'マイナンバー12けた', note: 'このサイトでは入力していません。書かなくてよい場合もあるので、会社に確認' });
-    row({ sec: '本人', label: 'あなたとの続柄（世帯主）', region: ['hrel'], val: me.headMe === 'no' ? (me.headRel || '（続柄）') : '本人', note: me.headMe === 'no' ? '世帯主があなたの何にあたるかを書きます（記載例には「本人」の例のみ。迷ったら会社へ）' : '記載例のとおり「本人」と書きます' });
-    row({ sec: '本人', label: 'あなたの住所又は居所', region: ['addr'], val: '郵便番号と、現在の住所', note: '' });
-    row({ sec: '本人', label: '配偶者の有無', region: ['sp'], val: S.tri.sp === 'yes' ? '「有」に○' : '「無」に○', note: '' });
-    row({ sec: '本人', label: '従たる給与についての扶養控除等申告書の提出', region: ['sub'], val: me.sub === 'yes' ? '○を付ける' : '書かない（空欄）', note: me.sub === 'yes' ? '' : '他社に従たる給与の申告書を出していなければ空欄です' });
+    row({ sec: '本人', label: '所轄税務署長等・給与の支払者', region: ['tax', 'payer'], val: '勤務先の名称・所在地／管轄の税務署名／あなたの市区町村名', note: '会社で印字・記入してくれる場合があります。「給与の支払者の法人（個人）番号」は会社が書く欄です。', hand: true });
+    row({ sec: '本人', label: 'あなたの氏名', region: ['name'], val: 'フリガナ（上段）と氏名（下段）', note: '用紙に直接記入', hand: true });
+    row({ sec: '本人', label: 'あなたの生年月日', region: ['birth'], val: eraWrite(me.birth), note: w ? w.text + '生まれ' : '', pr: dateItems('head', me.birth) });
+    row({ sec: '本人', label: '世帯主の氏名', region: ['head'], val: me.headMe === 'no' ? '世帯主の氏名' : 'あなたの氏名（あなたが世帯主）', note: me.headMe === 'no' ? '住民票の世帯主の氏名' : '', hand: true });
+    row({ sec: '本人', label: 'あなたの個人番号', region: ['mynum'], val: 'マイナンバー12けた', note: 'このサイトでは入力していません。書かなくてよい場合もあるので、会社に確認', hand: true });
+    row({ sec: '本人', label: 'あなたとの続柄（世帯主）', region: ['hrel'], val: me.headMe === 'no' ? (me.headRel || '（続柄）') : '本人', note: me.headMe === 'no' ? '世帯主があなたの何にあたるかを書きます（記載例には「本人」の例のみ。迷ったら会社へ）' : '記載例のとおり「本人」と書きます', pr: relItems('hrel', me.headMe === 'no' ? me.headRel : '本人'), hand: !relOk(me.headMe === 'no' ? me.headRel : '本人') });
+    row({ sec: '本人', label: 'あなたの住所又は居所', region: ['addr'], val: '郵便番号と、現在の住所', note: '', hand: true });
+    row({ sec: '本人', label: '配偶者の有無', region: ['sp'], val: S.tri.sp === 'yes' ? '「有」に○' : '「無」に○', note: '', pr: [{ k: 'circle', id: S.tri.sp === 'yes' ? 'sp.yes' : 'sp.no' }] });
+    row({ sec: '本人', label: '従たる給与についての扶養控除等申告書の提出', region: ['sub'], val: me.sub === 'yes' ? '○を付ける' : '書かない（空欄）', note: me.sub === 'yes' ? '' : '他社に従たる給与の申告書を出していなければ空欄です', hand: me.sub === 'yes' ? '○を付ける（あなたの判断です）' : false });
 
     // A
     if (S.tri.sp === 'yes') {
       var sc = spouseClass(), sp = S.sp;
       if (sc.cls === 'A') {
         var abroad = sp.res === 'abroad';
-        row({ sec: 'A 源泉控除対象配偶者', label: '配偶者の氏名', region: ['A.name'], val: 'フリガナ（上段）と氏名（下段）', note: '用紙に直接記入' });
-        row({ sec: 'A 源泉控除対象配偶者', label: '配偶者の個人番号', region: ['A.num'], val: 'マイナンバー12けた', note: '入力していません。記載不要の場合があるので勤務先に確認' });
-        row({ sec: 'A 源泉控除対象配偶者', label: '配偶者の生年月日', region: ['A.birth'], val: eraWrite(sp.birth), note: (L.wareki(sp.birth) || {}).text || '' });
-        row({ sec: 'A 源泉控除対象配偶者', label: '令和9年中の所得の見積額', region: ['A.inc'], val: incomeText(sp.income) || '（自動計算のそと）', note: incomeNote(sp.income) });
-        if (abroad) row({ sec: 'A 源泉控除対象配偶者', label: '非居住者である親族', region: ['A.nonres'], val: '「非居住者である親族」に○', note: '親族関係書類などの添付が必要です。送金額は年末調整のときに記載します。' });
-        row({ sec: 'A 源泉控除対象配偶者', label: '住所又は居所', region: ['A.addr'], val: sp.res === 'home' ? 'あなたと同じ住所を書く' : (abroad ? '海外の住所（現地の表記で）' : '配偶者の住所（別居先）'), note: sp.res === 'home' ? '記載例では住所を書いています' : '' });
+        row({ sec: 'A 源泉控除対象配偶者', label: '配偶者の氏名', region: ['A.name'], val: 'フリガナ（上段）と氏名（下段）', note: '用紙に直接記入', hand: true });
+        row({ sec: 'A 源泉控除対象配偶者', label: '配偶者の個人番号', region: ['A.num'], val: 'マイナンバー12けた', note: '入力していません。記載不要の場合があるので勤務先に確認', hand: true });
+        row({ sec: 'A 源泉控除対象配偶者', label: '配偶者の生年月日', region: ['A.birth'], val: eraWrite(sp.birth), note: (L.wareki(sp.birth) || {}).text || '', pr: dateItems('A', sp.birth) });
+        row({ sec: 'A 源泉控除対象配偶者', label: '令和9年中の所得の見積額', region: ['A.inc'], val: incomeText(sp.income) || '（自動計算のそと）', note: incomeNote(sp.income), pr: incItems('A', sp.income), hand: !incOk(sp.income) });
+        if (abroad) row({ sec: 'A 源泉控除対象配偶者', label: '非居住者である親族', region: ['A.nonres'], val: '「非居住者である親族」に○', note: '親族関係書類などの添付が必要です。送金額は年末調整のときに記載します。', pr: [{ k: 'circle', id: 'A.nonres' }] });
+        row({ sec: 'A 源泉控除対象配偶者', label: '住所又は居所', region: ['A.addr'], val: sp.res === 'home' ? 'あなたと同じ住所を書く' : (abroad ? '海外の住所（現地の表記で）' : '配偶者の住所（別居先）'), note: sp.res === 'home' ? '記載例では住所を書いています' : '', hand: true });
       } else {
         row({ sec: 'A 源泉控除対象配偶者', label: 'A 源泉控除対象配偶者の欄', region: ['A.all'], val: '空欄のまま', note: sc.reasons.join(' ') });
       }
@@ -681,27 +707,28 @@
       bn += 1;
       if (bn > 4) { extras.push(p); return; }
       var k = 'B' + bn, sec = 'B 源泉控除対象親族（' + bn + '人目）';
-      row({ sec: sec, label: '氏名', region: [k + '.name'], val: 'フリガナと氏名', note: '用紙に直接記入' });
-      row({ sec: sec, label: '個人番号', region: [k + '.num'], val: 'マイナンバー12けた', note: '入力していません。記載不要の場合があるので勤務先に確認' });
-      row({ sec: sec, label: 'あなたとの続柄', region: [k + '.rel'], val: relWrite(p.rel), note: '' });
-      row({ sec: sec, label: '生年月日', region: [k + '.birth'], val: eraWrite(p.birth), note: (L.wareki(p.birth) || {}).text || '' });
+      row({ sec: sec, label: '氏名', region: [k + '.name'], val: 'フリガナと氏名', note: '用紙に直接記入', hand: true });
+      row({ sec: sec, label: '個人番号', region: [k + '.num'], val: 'マイナンバー12けた', note: '入力していません。記載不要の場合があるので勤務先に確認', hand: true });
+      row({ sec: sec, label: 'あなたとの続柄', region: [k + '.rel'], val: relWrite(p.rel), note: '', pr: relItems(k, p.rel), hand: !relOk(p.rel) });
+      row({ sec: sec, label: '生年月日', region: [k + '.birth'], val: eraWrite(p.birth), note: (L.wareki(p.birth) || {}).text || '', pr: dateItems(k, p.birth) });
       var cats = [];
       if (c.flags.roujin) cats.push('老人扶養親族の「' + (c.flags.doukyo ? '同居老親等' : 'その他') + '」');
       if (c.flags.tokutei) cats.push('「' + c.flags.tokutei + '」');
-      if (cats.length) row({ sec: sec, label: '区分（老人・特定）', region: [k + '.cat'], val: cats.join('と') + 'に ✓', note: c.flags.tokutei === '特定親族' ? '所得62万円超100万円以下の19〜22歳。年末調整では「特定親族特別控除申告書」も使います。' : '' });
-      row({ sec: sec, label: '令和9年中の所得の見積額', region: [k + '.inc'], val: incomeText(p.income) || '（自動計算のそと）', note: incomeNote(p.income) });
-      if (c.flags.nonres) row({ sec: sec, label: '非居住者である親族', region: [k + '.nonres'], val: '「' + c.flags.nonres + '」に ✓', note: '親族関係書類・送金関係書類などの添付が必要です。送金額は年末調整のときに記載します。' });
-      row({ sec: sec, label: '住所又は居所', region: [k + '.addr'], val: p.res === 'home' ? 'あなたと同じ住所を書く' : (p.res === 'abroad' ? '海外の住所（現地の表記で）' : 'その人の住所（別居先）'), note: p.res === 'home' ? '記載例では住所を書いています' : '' });
+      if (cats.length) row({ sec: sec, label: '区分（老人・特定）', region: [k + '.cat'], val: cats.join('と') + 'に ✓', note: c.flags.tokutei === '特定親族' ? '所得62万円超100万円以下の19〜22歳。年末調整では「特定親族特別控除申告書」も使います。' : '', pr: catItems(k, c) });
+      row({ sec: sec, label: '令和9年中の所得の見積額', region: [k + '.inc'], val: incomeText(p.income) || '（自動計算のそと）', note: incomeNote(p.income), pr: incItems(k, p.income), hand: !incOk(p.income) });
+      if (c.flags.nonres) row({ sec: sec, label: '非居住者である親族', region: [k + '.nonres'], val: '「' + c.flags.nonres + '」に ✓', note: '親族関係書類・送金関係書類などの添付が必要です。送金額は年末調整のときに記載します。', pr: nonresItems(k, c.flags.nonres) });
+      row({ sec: sec, label: '住所又は居所', region: [k + '.addr'], val: p.res === 'home' ? 'あなたと同じ住所を書く' : (p.res === 'abroad' ? '海外の住所（現地の表記で）' : 'その人の住所（別居先）'), note: p.res === 'home' ? '記載例では住所を書いています' : '', hand: true });
     });
     if (extras.length) row({ sec: 'B 源泉控除対象親族', label: '5人目以降（' + extras.length + '人）', region: ['B.all'], val: '別の用紙に同じ項目を書いて、この申告書に添付', note: '欄が足りないときは、別の用紙に同じことを書いて添付します（国税庁 記載例）。' });
 
     // C
     var cparts = [], cnt = { gen: 0, spec: 0, specHome: 0 }, ck = L.checkSelfC(me);
-    var cdis = [];
-    if (S.tri.self === 'yes' && me.dis !== 'none') cdis.push('本人欄：「' + (me.dis === 'spec' ? '特別障害者' : '一般の障害者') + '」の行の「本人」に ✓');
+    var cdis = [], cdisItems = [], miscItems = [];
+    if (S.tri.self === 'yes' && me.dis !== 'none') { cdis.push('本人欄：「' + (me.dis === 'spec' ? '特別障害者' : '一般の障害者') + '」の行の「本人」に ✓'); cdisItems.push({ k: 'check', id: 'C.' + (me.dis === 'spec' ? 'spec' : 'gen') + '.me' }); }
     if (S.tri.sp === 'yes' && spouseClass().same && S.sp.senju !== 'yes' && S.sp.dis !== 'none') {
       var spRow = (S.sp.dis === 'spec' && S.sp.res === 'home') ? '同居特別障害者' : (S.sp.dis === 'spec' ? '特別障害者' : '一般の障害者');
       cdis.push('同一生計配偶者欄：「' + spRow + '」の行の「同一生計配偶者」に ✓');
+      cdisItems.push({ k: 'check', id: 'C.' + (spRow === '同居特別障害者' ? 'same' : spRow === '特別障害者' ? 'spec' : 'gen') + '.sp' });
     }
     var disPeople = [];
     S.people.forEach(function (p) {
@@ -716,19 +743,23 @@
     if (cnt.gen) cdis.push('「一般の障害者」の行の扶養親族（　）に ' + cnt.gen + ' 人');
     if (cnt.spec) cdis.push('「特別障害者」の行の扶養親族（　）に ' + cnt.spec + ' 人');
     if (cnt.specHome) cdis.push('「同居特別障害者」の行の扶養親族（　）に ' + cnt.specHome + ' 人（同居している特別障害者）');
-    if (cdis.length) row({ sec: 'C 障害者・寡婦・ひとり親・勤労学生', label: '障害者', region: ['C.dis'], val: '「障害者」に ✓ を付け、次のとおり記入', lines: cdis, note: '「同居特別障害者」の行に書きます。' });
+    [['gen', cnt.gen], ['spec', cnt.spec], ['same', cnt.specHome]].forEach(function (c) {
+      if (c[1]) { cdisItems.push({ k: 'check', id: 'C.' + c[0] + '.dep' }); cdisItems.push({ k: 'count', id: 'C.' + c[0] + '.dep', n: c[1] }); }
+    });
+    if (cdisItems.length) cdisItems.unshift({ k: 'check', id: 'C.dis' });
+    if (cdis.length) row({ sec: 'C 障害者・寡婦・ひとり親・勤労学生', label: '障害者', region: ['C.dis'], val: '「障害者」に ✓ を付け、次のとおり記入', lines: cdis, note: '「同居特別障害者」の行に書きます。', pr: cdisItems });
     var misc = [];
     if (S.tri.self === 'yes') {
-      if (me.kafu === 'kafu' && ck.kafuOk) misc.push('「寡婦」に ✓');
-      if (me.kafu === 'hitori' && ck.kafuOk) misc.push('「ひとり親」に ✓');
-      if (me.kinro === 'yes' && ck.kinroOk) misc.push('「勤労学生」に ✓');
+      if (me.kafu === 'kafu' && ck.kafuOk) { misc.push('「寡婦」に ✓'); miscItems.push({ k: 'check', id: 'C.kafu' }); }
+      if (me.kafu === 'hitori' && ck.kafuOk) { misc.push('「ひとり親」に ✓'); miscItems.push({ k: 'check', id: 'C.hitori' }); }
+      if (me.kinro === 'yes' && ck.kinroOk) { misc.push('「勤労学生」に ✓'); miscItems.push({ k: 'check', id: 'C.kinro' }); }
     }
-    if (misc.length) row({ sec: 'C 障害者・寡婦・ひとり親・勤労学生', label: '寡婦・ひとり親・勤労学生', region: ['C.misc'], val: misc.join('　'), note: '' });
+    if (misc.length) row({ sec: 'C 障害者・寡婦・ひとり親・勤労学生', label: '寡婦・ひとり親・勤労学生', region: ['C.misc'], val: misc.join('　'), note: '', pr: miscItems });
     if (cdis.length || (S.tri.self === 'yes' && me.kinro === 'yes' && ck.kinroOk)) {
       var cont = [];
       if (cdis.length) cont.push('障害の状態や、手帳の種類・交付年月日・等級などを書きます。例：「身体障害者手帳 3級 平成○年○月○日交付」。本人以外なら、その人の氏名なども（様式の裏面 ⑼イ）');
       if (S.tri.self === 'yes' && me.kinro === 'yes' && ck.kinroOk) cont.push('勤労学生：学校名、入学年月日、令和9年中の所得の種類と見積額（⑼ロ）。専修学校等の場合は証明書の写しなどを添付');
-      row({ sec: 'C 障害者・寡婦・ひとり親・勤労学生', label: '障害者又は勤労学生の内容', region: ['C.content'], val: cont.join('／'), note: '' });
+      row({ sec: 'C 障害者・寡婦・ひとり親・勤労学生', label: '障害者又は勤労学生の内容', region: ['C.content'], val: cont.join('／'), note: '', hand: true });
     }
 
     // D
@@ -736,11 +767,11 @@
       activeOthers().forEach(function (o, i) {
         if (i > 1 || !o.rel) return;
         var k = 'D' + (i + 1), sec = 'D 他の所得者が控除を受ける扶養親族等（' + (i + 1) + '人目）';
-        row({ sec: sec, label: '氏名', region: [k + '.name'], val: '控除を受ける家族の氏名', note: '用紙に直接記入' });
-        row({ sec: sec, label: 'あなたとの続柄', region: [k + '.rel'], val: o.rel === '配偶者' ? '配偶者' : relWrite(o.rel), note: '' });
-        row({ sec: sec, label: '生年月日', region: [k + '.birth'], val: eraWrite(o.birth), note: (L.wareki(o.birth) || {}).text || '' });
-        row({ sec: sec, label: '住所又は居所', region: [k + '.addr'], val: 'その人の住所', note: '' });
-        row({ sec: sec, label: '控除を受ける他の所得者（氏名・続柄・住所又は居所）', region: [k + '.owner'], val: '他の所得者の氏名／あなたとの続柄：' + (o.who || '（続柄）') + '／住所又は居所', note: '' });
+        row({ sec: sec, label: '氏名', region: [k + '.name'], val: '控除を受ける家族の氏名', note: '用紙に直接記入', hand: true });
+        row({ sec: sec, label: 'あなたとの続柄', region: [k + '.rel'], val: o.rel === '配偶者' ? '配偶者' : relWrite(o.rel), note: '', pr: relItems(k, o.rel), hand: !relOk(o.rel) });
+        row({ sec: sec, label: '生年月日', region: [k + '.birth'], val: eraWrite(o.birth), note: (L.wareki(o.birth) || {}).text || '', pr: dateItems(k, o.birth) });
+        row({ sec: sec, label: '住所又は居所', region: [k + '.addr'], val: 'その人の住所', note: '', hand: true });
+        row({ sec: sec, label: '控除を受ける他の所得者（氏名・続柄・住所又は居所）', region: [k + '.owner'], val: '他の所得者の氏名／あなたとの続柄：' + (o.who || '（続柄）') + '／住所又は居所', note: '', hand: true });
       });
     }
 
@@ -755,13 +786,13 @@
       kn += 1;
       if (kn > 2) { kex.push(p); return; }
       var k = 'K' + kn, sec = '住民税に関する事項：16歳未満の扶養親族（' + kn + '人目）';
-      row({ sec: sec, label: '氏名', region: [k + '.name'], val: 'フリガナと氏名', note: '用紙に直接記入' });
-      row({ sec: sec, label: '個人番号', region: [k + '.num'], val: 'マイナンバー12けた', note: '入力していません。記載不要の場合があるので勤務先に確認' });
-      row({ sec: sec, label: 'あなたとの続柄', region: [k + '.rel'], val: relWrite(p.rel), note: '' });
-      row({ sec: sec, label: '生年月日', region: [k + '.birth'], val: eraWrite(p.birth), note: (L.wareki(p.birth) || {}).text || '' });
-      row({ sec: sec, label: '住所又は居所', region: [k + '.addr'], val: p.res === 'home' ? 'あなたと同じ住所を書く' : (p.res === 'abroad' ? '海外の住所（現地の表記で）' : 'その子の住所（別居先）'), note: p.res === 'home' ? '記載例では住所を書いています' : '' });
-      if (p.res === 'abroad') row({ sec: sec, label: '控除対象外国外扶養親族', region: [k + '.foreign'], val: '○を付ける', note: '親族関係書類・送金関係書類を令和10年3月15日までに市区町村へ出す必要がある場合があります（記載例）。' });
-      row({ sec: sec, label: '令和9年中の所得の見積額（退職所得を除く）', region: [k + '.inc'], val: incomeText(p.income) || '（自動計算のそと）', note: incomeNote(p.income) });
+      row({ sec: sec, label: '氏名', region: [k + '.name'], val: 'フリガナと氏名', note: '用紙に直接記入', hand: true });
+      row({ sec: sec, label: '個人番号', region: [k + '.num'], val: 'マイナンバー12けた', note: '入力していません。記載不要の場合があるので勤務先に確認', hand: true });
+      row({ sec: sec, label: 'あなたとの続柄', region: [k + '.rel'], val: relWrite(p.rel), note: '', pr: relItems(k, p.rel), hand: !relOk(p.rel) });
+      row({ sec: sec, label: '生年月日', region: [k + '.birth'], val: eraWrite(p.birth), note: (L.wareki(p.birth) || {}).text || '', pr: dateItems(k, p.birth) });
+      row({ sec: sec, label: '住所又は居所', region: [k + '.addr'], val: p.res === 'home' ? 'あなたと同じ住所を書く' : (p.res === 'abroad' ? '海外の住所（現地の表記で）' : 'その子の住所（別居先）'), note: p.res === 'home' ? '記載例では住所を書いています' : '', hand: true });
+      if (p.res === 'abroad') row({ sec: sec, label: '控除対象外国外扶養親族', region: [k + '.foreign'], val: '○を付ける', note: '親族関係書類・送金関係書類を令和10年3月15日までに市区町村へ出す必要がある場合があります（記載例）。', pr: [{ k: 'circle', id: k + '.foreign' }] });
+      row({ sec: sec, label: '令和9年中の所得の見積額（退職所得を除く）', region: [k + '.inc'], val: incomeText(p.income) || '（自動計算のそと）', note: incomeNote(p.income), pr: incItems(k, p.income), hand: !incOk(p.income) });
     });
     if (kex.length) row({ sec: '住民税に関する事項（16歳未満）', label: '3人目以降（' + kex.length + '人）', region: ['K.all'], val: '別の用紙に同じ項目を書いて、この申告書に添付', note: '' });
 
@@ -911,6 +942,11 @@
       imgState.nums = rows.filter(function (r) { return r.no; }).map(function (r) { return { no: r.no, region: r.region, done: !!S.checked[r.key] }; });
       imgState.dones = []; imgState.hl = [];
       h += listHTML(rows);
+    } else if (st.type === 'print') {
+      fixPrint();
+      imgState.dones = []; imgState.hl = [];
+      h += printHTML();
+      nextLabel = 'この内容で印刷する'; onNext = doPrint;
     }
 
     main.innerHTML = h; main.scrollTop = 0;
@@ -920,12 +956,11 @@
     // フッター
     var f = '';
     if (idx > 0 && st.type !== 'intro') f += '<button type="button" id="bBack" class="btn ghost">← 戻る</button>';
-    if (st.type === 'list') { f += '<button type="button" id="bPrint" class="btn">🖨 印刷する</button>'; }
+    if (st.type === 'list') { f += '<button type="button" id="bNext" class="btn pri">用紙に印刷する →</button>'; onNext = go; }
     else if (onNext) f += '<button type="button" id="bNext" class="btn pri"' + (nextDisabled ? ' disabled' : '') + '>' + nextLabel + (st.type === 'result' && nextLabel === '次へ' ? ' →' : '') + '</button>';
     foot.innerHTML = f;
     var bb = $('#bBack'); if (bb) bb.onclick = back;
     var bn = $('#bNext'); if (bn) bn.onclick = function () { if (!bn.disabled) onNext(); };
-    var bp = $('#bPrint'); if (bp) bp.onclick = function () { window.print(); };
     foot.hidden = false;
 
     if (st.type === 'roster') wireRoster();
@@ -941,6 +976,7 @@
     if (st.type === 'date') wireDate(st);
     if (st.type === 'income') wireIncome(st);
     if (st.type === 'list') wireList(rows);
+    if (st.type === 'print') wirePrint();
     if (window.NMRuby) window.NMRuby.apply(document.getElementById('app'));
     persist();
   }
@@ -1305,6 +1341,169 @@
     h += '<button type="button" id="bReset" class="btn ghost wide">最初からやり直す</button></div>';
     return h;
   }
+
+  // ---------- 印刷ページ ----------
+  var P = window.NMPrint;
+  var HAND_FIXED = [
+    { sec: 'そのほか', label: '「異動月日及び事由」（令和9年中に変わった人だけ）' },
+    { sec: 'そのほか', label: '「退職手当等」と「寡婦又はひとり親」の欄（当てはまる人だけ）' }
+  ];
+  function printModel() {
+    var rows = buildRows(), items = [], hand = [];
+    rows.forEach(function (r) {
+      if (r.pr) items = items.concat(r.pr);
+      if (r.hand) hand.push({ sec: r.sec, label: r.label, text: typeof r.hand === 'string' ? r.hand : '' });
+    });
+    var res = P.marks(items);
+    res.unplaced.forEach(function (u) { hand.push({ sec: 'そのほか', label: '印刷できなかった欄（' + (u.id || u.ctx || '') + '）', text: '' }); });
+    return { marks: res.marks, hand: hand.concat(HAND_FIXED), items: items };
+  }
+  function handListHTML(hand) {
+    var secs = [], cur = null;
+    hand.forEach(function (x) { if (x.sec !== cur) { secs.push({ sec: x.sec, items: [] }); cur = x.sec; } secs[secs.length - 1].items.push(x); });
+    var h = '<ul class="handlist">';
+    secs.forEach(function (g) {
+      var seen = {}, labs = [];
+      g.items.forEach(function (x) {
+        var t = x.label.replace(/^あなたの/, '').replace(/^配偶者の/, '') + (x.text ? '（' + x.text + '）' : '');
+        if (!seen[t]) { seen[t] = 1; labs.push('<li>' + esc(t) + '</li>'); }
+      });
+      h += '<li><div class="hsec">' + esc(g.sec) + '</div><ul class="hl2">' + labs.join('') + '</ul></li>';
+    });
+    return h + '</ul>';
+  }
+  function printSheet(model, forPrint) {
+    var p = S.print, text = p.mode === 'text';
+    var dx = text ? p.dx : 0, dy = text ? p.dy : 0;
+    var h = '<div class="psheet' + (text ? ' ptext' : ' pfull') + '">';
+    if (!text) h += '<img class="ppaper" src="assets/form-r9-print.webp" alt="" draggable="false">';
+    else if (!forPrint) h += '<img class="ppaper ghost" src="assets/form-r9-print.webp" alt="" draggable="false">';
+    else if (p.guide) h += '<img class="ppaper guide" src="assets/form-r9-print.webp" alt="" draggable="false">';
+    h += '<svg class="pmarks" viewBox="0 0 ' + P.W + ' ' + P.H + '" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"' +
+      (dx || dy ? ' style="transform:translate(' + (dx / 297 * 100).toFixed(4) + '%,' + (dy / 210 * 100).toFixed(4) + '%)"' : '') + '>' + P.svgInner(model.marks) + '</svg></div>';
+    return h;
+  }
+  function printRootHTML(model) {
+    var p = S.print;
+    return '<div class="ppage"><div class="prot' + (p.flip ? ' flip' : '') + (p.mode === 'text' ? ' ptextmode' : ' pfullmode') + '">' + printSheet(model, true) + '</div></div>';
+  }
+  function fillPrintRoot(model) { var r = $('#printRoot'); if (r) r.innerHTML = printRootHTML(model || printModel()); }
+  function adjText(p) {
+    function d(v, a, b) { return v === 0 ? '' : (v > 0 ? a : b) + ' ' + Math.abs(v).toFixed(1) + 'mm'; }
+    var t = [d(p.dx, '右へ', '左へ'), d(p.dy, '下へ', '上へ')].filter(Boolean).join('、');
+    return t ? 'いま：' + t : 'いま：ずらしていません';
+  }
+  function printHTML() {
+    var p = S.print, model = printModel(), text = p.mode === 'text';
+    var h = '<div class="card prt"><div class="eyebrow">印刷</div><h2 class="q">用紙に印刷しよう</h2>' +
+      '<p class="sub">答えを、国税庁の用紙のマス目に印刷します。</p>' +
+      '<div class="pvwrap" id="pvWrap"><div class="pvbox" id="pvBox">' + printSheet(model, false) + '</div></div>' +
+      '<p class="pvnote" id="pvNote"></p>' +
+      '<button type="button" id="pvBig" class="btn ghost wide">🔍 大きく見る</button>' +
+      '<h3 class="sec">印刷のしかたをえらぶ</h3><div class="opts" role="radiogroup" id="pvMode">' +
+      '<button type="button" class="opt' + (!text ? ' sel' : '') + '" role="radio" aria-checked="' + (!text) + '" data-mode="paper"><b>用紙ごと印刷</b>（おすすめ）<small>白い紙に、用紙と答えをいっしょに印刷します。</small></button>' +
+      '<button type="button" class="opt' + (text ? ' sel' : '') + '" role="radio" aria-checked="' + text + '" data-mode="text"><b>もらった紙に文字だけ印刷</b><small>会社の用紙があるときに。文字だけを同じ場所に印刷します。</small></button></div>' +
+      '<p class="warm" id="pvWarm"></p>' +
+      '<div id="pvAdj" class="adj"' + (text ? '' : ' hidden') + '>' + adjHTML() + '</div>' +
+      '<h3 class="sec">印刷のあとで、手で書くところ</h3>' +
+      '<p class="sub">ここは印刷されません。印刷したあとで、ペンで書いてください。</p>' + handListHTML(model.hand) +
+      '<p class="note">なまえ・住所・マイナンバーは、このサイトに入れていません。だから、印刷されません。</p>' +
+      '<p class="note">自分で決めることが必要な欄も、印刷しません。</p>' +
+      '<details class="help"><summary>iPhoneで印刷する・PDFにする</summary><div class="d">' +
+      '<p class="stepttl">プリンターで印刷する</p><ol class="steps">' +
+      '<li>下の「この内容で印刷する」をおします。</li>' +
+      '<li>「プリンタオプション」の画面が出ます。</li>' +
+      '<li>プリンターをえらびます。</li>' +
+      '<li>用紙は「A4」、部数は「1」にします。</li>' +
+      '<li>「プリント」をおします。</li></ol>' +
+      '<p class="stepttl">PDFにして保存する</p><ol class="steps">' +
+      '<li>同じ画面で、小さなページの絵を、2本の指でひろげます。</li>' +
+      '<li>大きな画面になったら、右上の共有ボタンをおします。</li>' +
+      '<li>「“ファイル”に保存」をえらびます。</li>' +
+      '<li>コンビニのプリントなどで、印刷できます。</li></ol>' +
+      '<p class="note">用紙が、よこにたおれて見えます。まちがいではありません。</p>' +
+      '<p class="note">画面がちがうときは、Safariの共有ボタンの「プリント」でもできます。</p>' +
+      '</div></details>' +
+      '<p class="disc">' + DISCLAIMER + 'このサイトは国税庁の公式ツールではありません。印刷した内容は、提出する前に、自分の目で確かめてください。</p></div>';
+    return h;
+  }
+  function adjHTML() {
+    var p = S.print;
+    return '<h3 class="sec">うまく重ならないときは</h3>' +
+      '<p class="sub">うすい線の用紙の絵は、見やすくするためです。印刷されません。</p>' +
+      '<div class="adjpad" role="group" aria-label="印字の位置を、0.5ミリずつ動かす">' +
+      '<button type="button" class="btn adjb" data-adj="dy:-0.5">↑ 上へ</button>' +
+      '<button type="button" class="btn adjb" data-adj="dx:-0.5">← 左へ</button>' +
+      '<button type="button" class="btn adjb" data-adj="dx:0.5">右へ →</button>' +
+      '<button type="button" class="btn adjb" data-adj="dy:0.5">↓ 下へ</button></div>' +
+      '<p class="adjnow" id="adjNow" role="status">' + esc(adjText(p)) + '</p>' +
+      '<button type="button" class="btn ghost" id="adjReset">もとにもどす</button>' +
+      '<label class="chk"><input type="checkbox" id="adjGuide"' + (p.guide ? ' checked' : '') + '><span>ためし印刷：用紙のわくも、うすく印刷する</span></label>' +
+      '<label class="chk"><input type="checkbox" id="adjFlip"' + (p.flip ? ' checked' : '') + '><span>上下が、ぎゃくに出たとき</span></label>' +
+      '<ul class="cautions"><li>はじめは、白い紙に「ためし印刷」をします。</li>' +
+      '<li>用紙に重ねて、光にすかして、ずれを見ます。</li>' +
+      '<li>印刷は「拡大・縮小なし」「実際のサイズ」にします。</li>' +
+      '<li>プリンターは、紙のはしに印刷できません。ふつう3〜5mmです。</li>' +
+      '<li>iPhoneは、倍率を変えられません。ずれたら、上のボタンで直します。</li></ul>';
+  }
+  function pvNoteText() {
+    var p = S.print;
+    return p.mode === 'text' ? '文字だけを印刷します。うすい線は、用紙のわくです。' : '用紙と答えをいっしょに、A4の紙に印刷します。少し小さくなります。';
+  }
+  function warmText() {
+    return S.print.mode === 'text'
+      ? '会社の用紙は、大きさや位置がちがうことがあります。ためし印刷をしてください。'
+      : '会社に、ひとこと。国税庁のホームページから、用紙をダウンロードして使えます。でも、会社の用紙を使うように言われることもあります。先に、会社の人に聞いてね。';
+  }
+  function refreshPrint() {
+    var p = S.print, model = printModel();
+    $('#pvBox').innerHTML = printSheet(model, false);
+    $('#pvNote').textContent = pvNoteText();
+    $('#pvWarm').textContent = warmText();
+    $('#pvAdj').hidden = p.mode !== 'text';
+    $('#adjNow').textContent = adjText(p);
+    if (window.NMRuby) { ['#pvNote', '#pvWarm', '#adjNow'].forEach(function (q) { window.NMRuby.apply($(q)); }); }
+    Array.prototype.forEach.call(document.querySelectorAll('#pvMode .opt'), function (b) {
+      var on = b.getAttribute('data-mode') === p.mode; b.classList.toggle('sel', on); b.setAttribute('aria-checked', on);
+    });
+    fillPrintRoot(model);
+    persist();
+  }
+  function wirePrint() {
+    var p = S.print;
+    $('#pvNote').textContent = pvNoteText();
+    $('#pvWarm').textContent = warmText();
+    fillPrintRoot();
+    Array.prototype.forEach.call(document.querySelectorAll('#pvMode .opt'), function (b) {
+      b.onclick = function () { S.print.mode = b.getAttribute('data-mode'); refreshPrint(); };
+    });
+    var big = $('#pvBig');
+    function toggleBig() {
+      var w = $('#pvWrap'), on = !w.classList.contains('big');
+      w.classList.toggle('big', on); big.textContent = on ? '🔍 小さくもどす' : '🔍 大きく見る';
+      if (window.NMRuby) window.NMRuby.apply(big);
+    }
+    big.onclick = toggleBig;
+    $('#pvWrap').onclick = function (e) { if (!$('#pvWrap').classList.contains('big')) toggleBig(); };
+    Array.prototype.forEach.call(document.querySelectorAll('#pvAdj .adjb'), function (b) {
+      b.onclick = function () {
+        var a = b.getAttribute('data-adj').split(':'), v = S.print[a[0]] + parseFloat(a[1]);
+        S.print[a[0]] = Math.max(-15, Math.min(15, Math.round(v * 2) / 2)); refreshPrint();
+      };
+    });
+    $('#adjReset').onclick = function () { S.print.dx = 0; S.print.dy = 0; refreshPrint(); };
+    $('#adjGuide').onchange = function () { S.print.guide = this.checked; refreshPrint(); };
+    $('#adjFlip').onchange = function () { S.print.flip = this.checked; refreshPrint(); };
+  }
+  function doPrint() {
+    fillPrintRoot();
+    var fire = function () { try { window.print(); } catch (e) { } };
+    var done = false, go1 = function () { if (!done) { done = true; fire(); } };
+    try {
+      if (document.fonts && document.fonts.load) { document.fonts.load('12px Tehon', '0123456789子母父祖孫義夫妻本人配偶者').then(go1, go1); setTimeout(go1, 900); }
+      else go1();
+    } catch (e) { go1(); }
+  }
   function memoHTML() {
     var h = '<ul class="reasons">';
     if (S.tri.sp === 'yes') { var sc = spouseClass(); h += '<li>配偶者：' + (sc.cls === 'A' ? '源泉控除対象配偶者の欄に書く' : '源泉控除対象配偶者の欄は空欄') + (sc.reasons.length ? '（' + esc(sc.reasons.join(' ')) + '）' : '') + '</li>'; }
@@ -1345,11 +1544,12 @@
   function init() {
     S = fresh();
     loadPersisted();
+    try { if (document.fonts && document.fonts.load) document.fonts.load('18px Tehon', '0123456789あ子'); } catch (e) { }
     $('#zoomBtn').onclick = openOverlay;
     $('#stageWrap').addEventListener('click', openOverlay);
     $('#closeOv').onclick = closeOverlay;
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeOverlay(); });
-    var rt; window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(renderImage, 120); });
+    var rt; window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { renderImage(); if (window.NMRuby) window.NMRuby.fit(document.getElementById('app')); }, 120); });
     window.addEventListener('beforeprint', function () { });
     window.addEventListener('popstate', onPopState);
     replaceHist();

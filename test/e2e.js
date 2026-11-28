@@ -394,6 +394,97 @@ async function noOverflow(page, tag) {
     ok(cm[1] <= 436, 'C.misc 上端が寡婦を含む y=' + cm[1]);
     ok(cm[1] + cm[3] >= 510, 'C.misc 下端が勤労学生を含む h=' + cm[3]);
     await page.close();
+
+    // ===== シナリオ4: 印刷ページ（用紙ごと／文字だけ） =====
+    console.log('シナリオ4: 印刷ページ');
+    {
+      const { execFileSync } = require('child_process');
+      const states = require('./print-states.js');
+      page = await newPage(browser); d = '4-print'; n = 0;
+      const S4 = async (name) => shot(page, d, String(++n).padStart(2, '0') + '-' + name);
+      await page.evaluate(s => sessionStorage.setItem('nenmatsu-draft-v1', JSON.stringify(s)), Object.assign(states.full(), { stepId: 'list' }));
+      await page.goto(BASE, { waitUntil: 'networkidle0' });
+      ok(await stepId(page) === 'list', '一覧ページ');
+      ok(!(await page.$('#bPrint')), '一覧に、あいまいな「印刷する」ボタンはない');
+      const nb = await txt(page, '#bNext');
+      ok(nb.includes('用紙に印刷'), '一覧の次のボタン：' + nb);
+      await S4('list-bottom'); await next(page);
+      ok(await stepId(page) === 'print', '印刷ページに進む');
+      await S4('print-top'); await noOverflow(page, 'print');
+      const info = await page.evaluate(() => { const bare = el => { const c = el.cloneNode(true); c.querySelectorAll('rt,rp').forEach(n => n.remove()); return c.textContent || ''; }; return ({
+        svgMarks: document.querySelectorAll('#pvBox .pmarks > *').length,
+        img: (document.querySelector('#pvBox .ppaper') || {}).getAttribute && document.querySelector('#pvBox .ppaper').getAttribute('src'),
+        mainBtn: bare(document.querySelector('#bNext')),
+        btns: [...document.querySelectorAll('#foot .btn')].map(b => bare(b).replace(/\s+/g, '')),
+        hand: [...document.querySelectorAll('.handlist li li')].map(l => l.textContent),
+        warm: document.querySelector('#pvWarm').textContent,
+        adjHidden: document.querySelector('#pvAdj').hidden,
+        rootDisplay: getComputedStyle(document.querySelector('#printRoot')).display,
+        rootPages: document.querySelectorAll('#printRoot .ppage').length,
+        steps: [...document.querySelectorAll('.steps li')].length
+      }); });
+      ok(info.svgMarks >= 60, '印字プレビューに印字がある（' + info.svgMarks + ' 個）');
+      ok(/form-r9-print\.webp$/.test(info.img || ''), '用紙ごと：白紙の様式の画像を使う');
+      ok(info.mainBtn.includes('この内容で印刷する') && info.btns.filter(t => t.includes('印刷')).length === 1, '印刷ボタンは「この内容で印刷する」ひとつ');
+      ok(info.adjHidden, '用紙ごとのときは、位置の調整は出ない');
+      ok(/会社/.test(info.warm) && /ダウンロード/.test(info.warm), '会社に確認してね（国税庁のダウンロード）の案内');
+      ok(info.hand.some(t => t.includes('個人番号')) && info.hand.some(t => t.includes('氏名')) && info.hand.some(t => t.includes('住所')), '手で書く欄の一覧に 氏名・個人番号・住所');
+      ok(info.rootDisplay === 'none' && info.rootPages === 1, '画面では印刷用の領域は見えない（1枚）');
+      ok(info.steps >= 9, 'iPhoneの印刷・PDF保存の手順がある');
+      ok(!/マイナンバー.*入力してください/.test(await txt(page, '#main')), 'マイナンバーを入力させない');
+      // 文字だけ
+      await page.click('#pvMode [data-mode="text"]'); await sleep(250);
+      ok(!(await page.$eval('#pvAdj', e => e.hidden)), '文字だけ：位置の調整が出る');
+      ok(await page.$eval('#pvBox .ppaper', e => e.classList.contains('ghost')), '文字だけ：画面ではうすい用紙の絵（印刷されない）');
+      await page.click('#pvAdj [data-adj="dx:0.5"]'); await page.click('#pvAdj [data-adj="dx:0.5"]'); await page.click('#pvAdj [data-adj="dy:-0.5"]');
+      await sleep(150);
+      const adj = await page.evaluate(() => ({ now: document.querySelector('#adjNow').textContent, tr: document.querySelector('#pvBox .pmarks').getAttribute('style'), st: JSON.parse(sessionStorage.getItem('nenmatsu-draft-v1')).print }));
+      ok(adj.st.dx === 1 && adj.st.dy === -0.5 && /translate\(0\.3367%,-0\.2381%\)/.test(adj.tr), '0.5mmずつ動く：右1.0mm・上0.5mm ' + adj.tr);
+      ok(/右へ 1\.0mm/.test(adj.now) && /上へ 0\.5mm/.test(adj.now), '現在のずれを文字で表示：' + adj.now);
+      await S4('print-text-mode');
+      await page.evaluate(() => document.querySelector('#pvAdj').scrollIntoView());
+      await S4('print-adjust');
+      // 印刷用の見た目（用紙なし／文字だけ）
+      await page.emulateMediaType('print'); await sleep(200);
+      const pv = await page.evaluate(() => ({ app: getComputedStyle(document.querySelector('#app')).display, root: getComputedStyle(document.querySelector('#printRoot')).display, img: document.querySelectorAll('#printRoot .ppaper').length, tr: document.querySelector('#printRoot .pmarks').getAttribute('style') }));
+      ok(pv.app === 'none' && pv.root === 'block', '印刷時：画面のUIを隠して印刷用領域だけ出す');
+      ok(pv.img === 0 && /translate/.test(pv.tr), '文字だけ印刷：様式の画像なし・位置ずらしあり');
+      fs.mkdirSync(`${OUT}/${d}`, { recursive: true });
+      await page.pdf({ path: `${OUT}/${d}/text-only.pdf`, preferCSSPageSize: true, printBackground: true });
+      await page.emulateMediaType('screen');
+      let pi = execFileSync('pdfinfo', [`${OUT}/${d}/text-only.pdf`]).toString();
+      ok(/Pages:\s+1\b/.test(pi) && /A4/.test(pi) && /59[45]\.\d+ x 84[12]\.\d+/.test(pi), '文字だけ：A4たて・1ページ');
+      let tx = execFileSync('pdftotext', ['-layout', `${OUT}/${d}/text-only.pdf`, '-']).toString();
+      ok(!/給与所得者の扶養控除等/.test(tx), '文字だけのPDFに、様式の文字は入っていない');
+      // 用紙ごと
+      await page.click('#pvMode [data-mode="paper"]'); await sleep(200);
+      await page.emulateMediaType('print'); await sleep(200);
+      ok(await page.evaluate(() => document.querySelectorAll('#printRoot .ppaper').length === 1 && !document.querySelector('#printRoot .pmarks').getAttribute('style')), '用紙ごと：画像あり・位置ずらしなし');
+      await page.pdf({ path: `${OUT}/${d}/paper.pdf`, preferCSSPageSize: true, printBackground: true });
+      await page.emulateMediaType('screen');
+      pi = execFileSync('pdfinfo', [`${OUT}/${d}/paper.pdf`]).toString();
+      ok(/Pages:\s+1\b/.test(pi) && /A4/.test(pi), '用紙ごと：A4たて・1ページ');
+      // ボタンで window.print
+      await page.evaluate(() => { window.__pc = 0; window.print = () => { window.__pc++; }; });
+      await page.click('#bNext'); await sleep(1200);
+      ok(await page.evaluate(() => window.__pc) === 1, '「この内容で印刷する」で印刷が1回呼ばれる');
+      // 保存と復元（タブの中だけ）
+      await page.click('#pvMode [data-mode="text"]'); await sleep(150);
+      await page.reload({ waitUntil: 'networkidle0' });
+      ok(await stepId(page) === 'print' && await page.$eval('#pvMode [data-mode="text"]', e => e.classList.contains('sel')), 'リロードしても、印刷の設定が残る（sessionStorage）');
+      ok(!page._reqs.some(u => !u.startsWith(BASE) && !u.startsWith('data:')), '外部への通信なし(シナリオ4)');
+      // 一覧を紙に印刷した場合は、これまでどおり一覧が出る
+      await backTo(page, 'list');
+      await page.emulateMediaType('print'); await sleep(150);
+      ok(await page.evaluate(() => getComputedStyle(document.querySelector('#app')).display !== 'none' && getComputedStyle(document.querySelector('#printRoot')).display === 'none'), '一覧ページは、そのまま一覧を印刷できる');
+      await page.emulateMediaType('screen');
+      // 家族なし（最小）でも印刷ページが動く
+      await page.evaluate(s => sessionStorage.setItem('nenmatsu-draft-v1', JSON.stringify(s)), states.simple());
+      await page.reload({ waitUntil: 'networkidle0' });
+      ok(await stepId(page) === 'print' && (await page.$$('#pvBox .pmarks > *')).length >= 4, '家族なしでも印刷ページが出る（生年月日・続柄・配偶者の有無）');
+      await S4('print-simple');
+      await page.close();
+    }
   } finally { await browser.close(); }
   console.log(fails ? `\n失敗 ${fails} 件` : '\nすべて成功');
   process.exit(fails ? 1 : 0);

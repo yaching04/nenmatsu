@@ -93,6 +93,12 @@
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
+  // ふりがなは、元の文字より横に長くならないように大きさを決める
+  // （長いと、iPhone（WebKit）では漢字のあいだが広がったり、となりのふりがなと重なって、文字がずれて見える）。
+  // 元の文字の幅 ≒ 文字数 × 1em、ふりがなの幅 ≒ かなの数 × 大きさ。10px までで、小さくても 8px 以上にする。
+  // em や min()/max() で書くと、WebKit が 9px 未満を 9px に直してしまうので、px で決める（fit）。
+  function ratio(base, kana) { return Math.round(base.length / kana.length * 1000) / 1000; }
+
   function wrap(text) {
     var out = '', i = 0;
     while (i < text.length) {
@@ -104,7 +110,7 @@
         }
       }
       if (hit) {
-        out += '<ruby>' + esc(hit) + '<rt>' + esc(kana) + '</rt></ruby>';
+        out += '<ruby>' + esc(hit) + '<rt data-n="' + ratio(hit, kana) + '">' + esc(kana) + '</rt></ruby>';
         i += hit.length;
       } else {
         out += esc(text.charAt(i));
@@ -119,6 +125,47 @@
     if (el.closest('.tehon-crop, .tehon-txt, ruby, rt, rp, script, style, code')) return true;
     if (/^(SCRIPT|STYLE|TEXTAREA|INPUT|RUBY|RT|RP|CODE)$/.test(el.tagName)) return true;
     return false;
+  }
+
+  function sideCap(sib, dir, bf) {
+    var cap = bf * 0.4;
+    if (!sib) return cap;
+    if (sib.nodeType === 1) return sib.tagName === 'RUBY' ? 0 : cap;
+    if (sib.nodeType !== 3) return cap;
+    var len = sib.nodeValue.length;
+    if (len === 0) return cap;
+    var other = dir > 0 ? sib.nextSibling : sib.previousSibling;
+    if (other && other.nodeType === 1 && other.tagName === 'RUBY') return Math.max(0, Math.min(cap, len * bf * 0.5 - 1.5));
+    return Math.min(cap, len * bf);
+  }
+  function fit(root) {
+    if (!root || !root.querySelectorAll) return;
+    var cache = new Map();
+    Array.prototype.forEach.call(root.querySelectorAll('rt[data-n]'), function (rt) {
+      var ru = rt.parentNode, par = ru && ru.parentNode;
+      if (!par || par.nodeType !== 1) return;
+      var bf = cache.get(par);
+      if (bf == null) { bf = parseFloat(getComputedStyle(par).fontSize) || 16; cache.set(par, bf); }
+      var px = Math.max(8, Math.min(10, Math.floor(bf * parseFloat(rt.getAttribute('data-n')) * 10) / 10));
+      rt.style.fontSize = px + 'px';
+      // それでもふりがなが元の文字より長いときは、となりの文字の上へ少しはみ出させる（ふつうの日本語の組み方と同じ）。
+      // こうしないと、漢字のあいだや前後が空いて、文字がずれて見える。となりが別のふりがなの語なら、その側にはみ出さない。
+      var baseLen = ru.textContent.length - rt.textContent.length;
+      var extra = rt.textContent.length * px - baseLen * bf;
+      rt.style.marginLeft = ''; rt.style.marginRight = '';
+      if (extra > 0.5) {
+        var pv = ru.previousSibling, nx = ru.nextSibling;
+        // となりが別のふりがなの語のときは、その側へははみ出さない（ふりがな同士がぶつかるため）。
+        // 間に短い文字（「・」「と」など）だけがあるときは、そのはばの半分までにする（となりのふりがなも、はみ出すため）。
+        var capL = sideCap(pv, -1, bf), capR = sideCap(nx, 1, bf);
+        var l = capL > 0 ? 1 : 0, r = capR > 0 ? 1 : 0;
+        if (l || r) {
+          var share = extra / (l + r);
+          rt.style.marginLeft = (l ? -Math.min(capL, share) : 0).toFixed(1) + 'px';
+          rt.style.marginRight = (r ? -Math.min(capR, share) : 0).toFixed(1) + 'px';
+        }
+      }
+    });
   }
 
   function apply(root) {
@@ -138,9 +185,10 @@
       while (sp.firstChild) parent.insertBefore(sp.firstChild, node);
       parent.removeChild(node);
     });
+    fit(root);
   }
 
-  var api = { apply: apply, wrap: wrap, TERMS: TERMS };
+  var api = { apply: apply, fit: fit, wrap: wrap, TERMS: TERMS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.NMRuby = api;
 })(typeof window !== 'undefined' ? window : global);

@@ -7,12 +7,13 @@
 <meta name="theme-color" content="#0f8a5c">
 <title>扶養控除等申告書 書き方ガイド（令和9年分・試作）</title>
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/SawarabiMincho-subset.woff" as="font" type="font/woff" crossorigin>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <div id="app">
   <header class="topbar">
-    <div class="brand"><span class="logo"><ruby>扶<rt>ふ</rt></ruby></span><span class="brand-t">扶養控除等申告書ガイド<small>令和9年分・試作</small></span></div>
+    <div class="brand"><span class="logo" aria-hidden="true">扶</span><span class="brand-t">扶養控除等申告書ガイド<small>令和9年分・試作</small></span></div>
     <nav id="stages" aria-label="進み具合"></nav>
   </header>
   <section id="imgpane" class="imgpane" aria-label="申告書の画像（タップで拡大）">
@@ -22,12 +23,14 @@
   <main id="main" class="main" tabindex="-1"></main>
   <footer id="foot" class="foot"></footer>
 </div>
+<div id="printRoot" aria-hidden="true"></div>
 <div id="overlay" class="overlay" hidden>
   <button id="closeOv" class="close-ov" type="button">✕ 閉じる</button>
   <div id="ovScroll" class="ov-scroll"></div>
 </div>
 <script src="js/logic.js"></script>
 <script src="js/regions.js"></script>
+<script src="js/print.js"></script>
 <script src="js/ruby.js"></script>
 <script src="js/app.js"></script>
 </body>

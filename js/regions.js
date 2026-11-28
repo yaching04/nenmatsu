@@ -65,13 +65,14 @@
     rect(k + '.rel', 415.5, y0, 24, y1 - y0);
     rect(k + '.birth', 439.5, y0, 63.5, y1 - y0);
     rect(k + '.addr', 503, y0, 175.6, y1 - y0);
-    rect(k + '.foreign', 678.6, y0, 66, y1 - y0);
-    rect(k + '.inc', 744.6, y0, 86.3, y1 - y0);
-    rect(k + '.idou', 830.9, y0, 88.5, y1 - y0);
+    rect(k + '.foreign', 678.9, y0, 91.2, y1 - y0);
+    rect(k + '.inc', 770.1, y0, 61.5, y1 - y0);
+    rect(k + '.idou', 831.6, y0, 87.8, y1 - y0);
     rect(k + '.all', 35, y0, 884, y1 - y0);
   });
   rect('K.all', 35, 595.8, 884, 68.8);
   rect('X.all', 35, 664.6, 884, 43.8); // 退職手当等を有する配偶者・扶養親族・特定親族 ／ 寡婦又はひとり親
 
-  root.NMRegions = { W: W, H: H, R: R };
-})(window);
+  var api = { W: W, H: H, R: R };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.NMRegions = api;
+})(typeof window !== 'undefined' ? window : this);

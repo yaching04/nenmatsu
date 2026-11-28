@@ -144,5 +144,47 @@ var flipMe = L.classifySpouse(
 );
 a(flipMe.cls === 'A', '同ケースは本人所得 8,998,800 なので配偶者をA欄に書く（cls=' + flipMe.cls + '）');
 
+// ---- 印刷：印字が様式の各欄の枠の中に入っていること ----
+const PR = require('../js/print.js');
+const RGN = require('../js/regions.js');
+function inside(m, label) {
+  const r = RGN.R[m.cell], b = PR.bbox(m);
+  if (!r) { a(false, label + ': 欄 ' + m.cell + ' が regions にない'); return false; }
+  const tol = 0.01;
+  const ok = b[0] >= r[0] - tol && b[1] >= r[1] - tol && b[2] <= r[0] + r[2] + tol && b[3] <= r[1] + r[3] + tol;
+  if (!ok) console.error('   はみ出し', m.id, 'bbox', b.map(v => v.toFixed(1)).join(','), '欄', m.cell, r.map(v => v.toFixed(1)).join(','));
+  return ok;
+}
+(function () {
+  let bad = 0, n = 0;
+  const items = [];
+  Object.keys(PR.CHK).forEach(id => items.push({ k: 'check', id }));
+  Object.keys(PR.CIRC).forEach(id => items.push({ k: 'circle', id }));
+  Object.keys(PR.COUNT).forEach(id => items.push({ k: 'count', id, n: 12 }));
+  const wk = { 明: L.wareki('1900-01-01'), 大: L.wareki('1920-01-01'), 昭: L.wareki('1950-12-31'), 平: L.wareki('2000-12-31'), 令: L.wareki('2020-12-31') };
+  wk.昭.y = 99; wk.昭.m = 12; wk.昭.d = 31; wk.平.y = 28; wk.平.m = 12; wk.平.d = 31;
+  Object.keys(PR.DATE).forEach(ctx => Object.keys(PR.DATE[ctx].era).forEach(e => items.push({ k: 'date', ctx, wareki: wk[e] })));
+  Object.keys(PR.REL).forEach(ctx => ['本人', '配偶者', '祖父', '祖母', '義父', '義母', '子', '孫', '夫', '妻'].forEach(t => items.push({ k: 'rel', ctx, text: t })));
+  Object.keys(PR.INC).forEach(ctx => [0, 123456, 999999999].forEach(y => items.push({ k: 'inc', ctx, yen: y })));
+  const res = PR.marks(items);
+  a(res.unplaced.length === 0, '印字：用意した全部の位置に置ける（置けなかった数 ' + res.unplaced.length + '）');
+  res.marks.forEach(m => { n++; if (!inside(m, m.id)) bad++; });
+  a(bad === 0 && n > 150, '印字：' + n + ' 個の印字がすべて様式の欄の中に入る（はみ出し ' + bad + '）');
+  // 元号の○は、その元号の文字の上にある（ずれると別の元号に見える）
+  const bm = PR.marks([{ k: 'date', ctx: 'B1', wareki: wk.昭 }, { k: 'date', ctx: 'B1', wareki: wk.平 }]).marks.filter(m => m.t === 'circle');
+  a(bm.length === 2 && bm[0].x === 315.2 && bm[0].y > 280 && bm[1].x === 328.9, '印字：元号の○が昭（下の行・左）と平（下の行・右）に付く');
+  // 様式にない選択は置かない
+  const un = PR.marks([{ k: 'date', ctx: 'B1', wareki: wk.令 }, { k: 'check', id: 'X.zzz' }, { k: 'rel', ctx: 'B1', text: '' }]);
+  a(un.unplaced.length === 3 && un.marks.length === 0, '印字：様式にない元号（B欄の令和）・不明な欄・空の続柄は置かずに「手書き」へ回す');
+  // 長い所得は文字を小さくして、円の前に収める
+  const big = PR.marks([{ k: 'inc', ctx: 'B1', yen: 999999999 }]).marks[0], mid = PR.marks([{ k: 'inc', ctx: 'B1', yen: 1234567 }]).marks[0];
+  a(big.size < mid.size && mid.size <= 10.5 && mid.s === '1,234,567', '印字：所得は3けたごとにカンマ。長いときは文字を小さくする');
+  // SVG と HTML
+  const html = PR.sheetHTML(res.marks.slice(0, 5), { paper: true });
+  a(/<img class="ppaper"/.test(html) && /<svg class="pmarks"/.test(html) && !/<script/i.test(html), '印字：用紙の画像と文字の重ね（svg）が作られる');
+  const t = PR.svgInner([{ t: 'text', s: '<b>&', x: 1, y: 1, size: 10, w: 10, h: 10, anchor: 'middle' }]);
+  a(t.indexOf('<b>') < 0 && t.indexOf('&lt;b&gt;&amp;') >= 0, '印字：文字は HTML としてエスケープされる');
+})();
+
 console.log(fails ? '失敗 ' + fails + ' 件' : 'unit ok');
 process.exit(fails ? 1 : 0);
